@@ -11,7 +11,7 @@ export interface IDocument extends Document {
   createdAt: Date;
 }
 
-const DocumentSchema = new Schema<IDocument>(
+const DocumentSchema  = new Schema<IDocument>(
   {
     studentId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     title: { type: String, required: true },
