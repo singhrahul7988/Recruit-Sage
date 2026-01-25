@@ -28,4 +28,5 @@ const authMiddleware = (req: Request, res: Response, next: NextFunction) => {
   }
 };
 
+export const protect = authMiddleware;
 export default authMiddleware;

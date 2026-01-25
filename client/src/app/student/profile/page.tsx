@@ -29,7 +29,7 @@ function ProfileContent() {
     skills: ""
   });
 
-  // LOAD DATA
+  // LOAD USER DATA
   useEffect(() => {
     const storedUser = localStorage.getItem("user");
     if (storedUser) {
@@ -68,7 +68,16 @@ function ProfileContent() {
   // --- 2. RESUME VAULT STATE ---
   const resumeInputRef = useRef<HTMLInputElement>(null);
   const [selectedResumeFile, setSelectedResumeFile] = useState<File | null>(null);
-  const [resumes, setResumes] = useState([
+  
+  interface Resume {
+    id: number;
+    name: string;
+    score: number | null;
+    date: string;
+    isAnalyzing: boolean;
+  }
+
+  const [resumes, setResumes] = useState<Resume[]>([
     { id: 1, name: "Software_Engineer_Resume.pdf", score: 85, date: "2024-10-12", isAnalyzing: false },
   ]);
   const MAX_RESUMES = 2;
@@ -98,52 +107,141 @@ function ProfileContent() {
 
   // --- 3. PORTFOLIO STATE ---
   const internFileInputRef = useRef<HTMLInputElement>(null);
-  const [internships, setInternships] = useState([
-    { id: 1, role: "Frontend Intern", company: "TechCorp", duration: "3 Months", fileName: "offer_letter.pdf" }
-  ]);
+  const [internships, setInternships] = useState<any[]>([]);
   const [newInternship, setNewInternship] = useState({ role: "", company: "", duration: "" });
   const [selectedInternFile, setSelectedInternFile] = useState<File | null>(null);
   const [showInternshipForm, setShowInternshipForm] = useState(false);
+
+  const certInputRef = useRef<HTMLInputElement>(null);
+  const [certificates, setCertificates] = useState<any[]>([]);
+  const [newCert, setNewCert] = useState({ name: "", issuer: "" });
+  const [selectedCertFile, setSelectedCertFile] = useState<File | null>(null);
+  const [showCertForm, setShowCertForm] = useState(false);
+
+  // --- 4. PROJECTS STATE ---
+  const [projects, setProjects] = useState<any[]>([]);
+  const [newProject, setNewProject] = useState({ title: "", description: "", technologies: "", link: "" });
+  const [showProjectForm, setShowProjectForm] = useState(false);
+
+  // LOAD PORTFOLIO DATA
+  useEffect(() => {
+    const fetchAcademicProfile = async () => {
+      try {
+        const res = await api.get("/api/student/academic");
+        if (res.data) {
+          setInternships(res.data.internships || []);
+          setCertificates(res.data.certifications || []);
+          setProjects(res.data.projects || []);
+        }
+      } catch (error) {
+        console.error("Failed to fetch academic profile", error);
+      }
+    };
+    fetchAcademicProfile();
+  }, []);
 
   const handleInternFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) setSelectedInternFile(e.target.files[0]);
   };
 
-  const addInternship = () => {
+  const addInternship = async () => {
     if(!newInternship.role || !newInternship.company) return;
-    setInternships([...internships, { 
-        id: Date.now(), ...newInternship, fileName: selectedInternFile ? selectedInternFile.name : "No Proof Attached" 
-    }]);
-    setNewInternship({ role: "", company: "", duration: "" });
-    setSelectedInternFile(null);
-    setShowInternshipForm(false);
+    const newEntry = { 
+        role: newInternship.role, 
+        company: newInternship.company, 
+        duration: newInternship.duration, 
+        fileName: selectedInternFile ? selectedInternFile.name : "No Proof Attached" 
+    };
+    const updatedInternships = [...internships, newEntry];
+    
+    try {
+      setInternships(updatedInternships);
+      await api.put("/api/student/academic", { internships: updatedInternships });
+      setNewInternship({ role: "", company: "", duration: "" });
+      setSelectedInternFile(null);
+      setShowInternshipForm(false);
+    } catch (error) {
+      alert("Failed to save internship.");
+      // Revert optimization if needed, but for now simplistic
+    }
   };
 
-  const certInputRef = useRef<HTMLInputElement>(null);
-  const [certificates, setCertificates] = useState([
-    { id: 1, name: "AWS Cloud Practitioner", issuer: "Amazon", date: "2024-05-15", fileName: "aws_cert.pdf" }
-  ]);
-  const [newCert, setNewCert] = useState({ name: "", issuer: "" });
-  const [selectedCertFile, setSelectedCertFile] = useState<File | null>(null);
-  const [showCertForm, setShowCertForm] = useState(false);
+  const handleDeleteInternship = async (indexToDelete: number) => {
+    const updatedInternships = internships.filter((_, index) => index !== indexToDelete);
+    setInternships(updatedInternships);
+    try {
+      await api.put("/api/student/academic", { internships: updatedInternships });
+    } catch (error) {
+      alert("Failed to delete internship.");
+    }
+  };
 
   const handleCertFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) setSelectedCertFile(e.target.files[0]);
   };
 
-  const addCertificate = () => {
-    if(!newCert.name || !selectedCertFile) return;
-    setCertificates([...certificates, { 
-      id: Date.now(), name: newCert.name, issuer: newCert.issuer, date: new Date().toISOString().split('T')[0], fileName: selectedCertFile.name
-    }]);
-    setNewCert({ name: "", issuer: "" });
-    setSelectedCertFile(null);
-    setShowCertForm(false);
+  const addCertificate = async () => {
+    if(!newCert.name || !newCert.issuer) return;
+    const newEntry = { 
+      name: newCert.name, 
+      issuer: newCert.issuer, 
+      date: new Date().toISOString().split('T')[0], 
+      fileName: selectedCertFile ? selectedCertFile.name : "No Proof Attached"
+    };
+    const updatedCertificates = [...certificates, newEntry];
+
+    try {
+      setCertificates(updatedCertificates);
+      await api.put("/api/student/academic", { certifications: updatedCertificates });
+      setNewCert({ name: "", issuer: "" });
+      setSelectedCertFile(null);
+      setShowCertForm(false);
+    } catch (error) {
+      alert("Failed to save certificate.");
+    }
+  };
+
+  const handleDeleteCertificate = async (indexToDelete: number) => {
+    const updatedCertificates = certificates.filter((_, index) => index !== indexToDelete);
+    setCertificates(updatedCertificates);
+    try {
+      await api.put("/api/student/academic", { certifications: updatedCertificates });
+    } catch (error) {
+      alert("Failed to delete certificate.");
+    }
+  };
+
+  const addProject = async () => {
+    if(!newProject.title || !newProject.description) return;
+    const newEntry = {
+        title: newProject.title,
+        description: newProject.description,
+        technologies: newProject.technologies.split(',').map(t => t.trim()),
+        link: newProject.link
+    };
+    const updatedProjects = [...projects, newEntry];
+    
+    try {
+      setProjects(updatedProjects);
+      await api.put("/api/student/academic", { projects: updatedProjects });
+      setNewProject({ title: "", description: "", technologies: "", link: "" });
+      setShowProjectForm(false);
+    } catch (error) {
+      alert("Failed to save project.");
+    }
+  };
+
+  const handleDeleteProject = async (indexToDelete: number) => {
+    const updatedProjects = projects.filter((_, index) => index !== indexToDelete);
+    setProjects(updatedProjects);
+    try {
+      await api.put("/api/student/academic", { projects: updatedProjects });
+    } catch (error) {
+      alert("Failed to delete project.");
+    }
   };
 
   // --- RENDER CONTENT ---
-  // Note: We removed the <main ml-64> tag because StudentLayout handles the margin/spacing now.
-  // We replaced it with a simple <div> with padding.
   return (
       <div className="p-8">
         <h1 className="text-3xl font-bold text-gray-800 mb-6">My Profile</h1>
@@ -182,33 +280,97 @@ function ProfileContent() {
 
         {/* TAB 2: PORTFOLIO */}
         {activeTab === "portfolio" && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <div className="space-y-6">
-                <div className="flex items-center justify-between"><h3 className="font-bold text-xl text-gray-800 flex items-center gap-2"><Briefcase className="text-orange-500" size={24}/> Internships</h3><button onClick={() => setShowInternshipForm(!showInternshipForm)} className="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded-lg font-medium flex items-center gap-1"><Plus size={16}/> Add New</button></div>
-                {showInternshipForm && (
-                    <div className="bg-orange-50 p-4 rounded-xl border border-orange-200 space-y-3 animate-in slide-in-from-top-2">
-                        <input placeholder="Role (e.g. SDE Intern)" className="w-full p-2 rounded border border-orange-200" value={newInternship.role} onChange={(e) => setNewInternship({...newInternship, role: e.target.value})} />
-                        <input placeholder="Company Name" className="w-full p-2 rounded border border-orange-200" value={newInternship.company} onChange={(e) => setNewInternship({...newInternship, company: e.target.value})} />
-                        <input placeholder="Duration (e.g. June - Aug 2024)" className="w-full p-2 rounded border border-orange-200" value={newInternship.duration} onChange={(e) => setNewInternship({...newInternship, duration: e.target.value})} />
-                        <input type="file" ref={internFileInputRef} onChange={handleInternFileChange} className="hidden" accept=".pdf,.jpg" />
-                        <div onClick={() => internFileInputRef.current?.click()} className="border border-dashed border-orange-300 bg-white p-3 rounded text-center cursor-pointer text-sm text-orange-600 flex items-center justify-center gap-2"><Paperclip size={14}/> {selectedInternFile ? selectedInternFile.name : "Attach Internship Certificate"}</div>
-                        <button onClick={addInternship} className="w-full bg-orange-500 text-white font-bold py-2 rounded-lg hover:bg-orange-600">Save Experience</button>
+          <div className="space-y-8">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <div className="space-y-6">
+                    <div className="flex items-center justify-between"><h3 className="font-bold text-xl text-gray-800 flex items-center gap-2"><Briefcase className="text-orange-500" size={24}/> Internships</h3><button onClick={() => setShowInternshipForm(!showInternshipForm)} className="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded-lg font-medium flex items-center gap-1"><Plus size={16}/> Add New</button></div>
+                    {showInternshipForm && (
+                        <div className="bg-orange-50 p-4 rounded-xl border border-orange-200 space-y-3 animate-in slide-in-from-top-2">
+                            <input placeholder="Role (e.g. SDE Intern)" className="w-full p-2 rounded border border-orange-200" value={newInternship.role} onChange={(e) => setNewInternship({...newInternship, role: e.target.value})} />
+                            <input placeholder="Company Name" className="w-full p-2 rounded border border-orange-200" value={newInternship.company} onChange={(e) => setNewInternship({...newInternship, company: e.target.value})} />
+                            <input placeholder="Duration (e.g. June - Aug 2024)" className="w-full p-2 rounded border border-orange-200" value={newInternship.duration} onChange={(e) => setNewInternship({...newInternship, duration: e.target.value})} />
+                            <input type="file" ref={internFileInputRef} onChange={handleInternFileChange} className="hidden" accept=".pdf,.jpg" />
+                            <div onClick={() => internFileInputRef.current?.click()} className="border border-dashed border-orange-300 bg-white p-3 rounded text-center cursor-pointer text-sm text-orange-600 flex items-center justify-center gap-2"><Paperclip size={14}/> {selectedInternFile ? selectedInternFile.name : "Attach Internship Certificate"}</div>
+                            <button onClick={addInternship} className="w-full bg-orange-500 text-white font-bold py-2 rounded-lg hover:bg-orange-600">Save Experience</button>
+                        </div>
+                    )}
+                    <div className="space-y-4">
+                    {internships.length === 0 && <p className="text-gray-400 text-sm italic">No internships added yet.</p>}
+                    {internships.map((intern, index) => ( 
+                        <div key={index} className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-start gap-4">
+                        <div className="p-3 bg-orange-100 text-orange-600 rounded-lg"><Briefcase size={20} /></div>
+                        <div className="flex-1">
+                            <h4 className="font-bold text-gray-800">{intern.role}</h4>
+                            <p className="font-medium text-gray-600">{intern.company}</p>
+                            <p className="text-xs text-gray-400 mt-1">{intern.duration}</p>
+                            {intern.fileName && <div className="flex items-center gap-1 mt-2 text-xs text-blue-600 bg-blue-50 w-fit px-2 py-1 rounded"><Paperclip size={10}/> Proof: {intern.fileName}</div>}
+                        </div>
+                        <button onClick={() => handleDeleteInternship(index)} className="ml-auto text-gray-300 hover:text-red-500"><Trash2 size={16}/></button>
+                        </div> 
+                    ))}
                     </div>
-                )}
-                <div className="space-y-4">{internships.map(intern => ( <div key={intern.id} className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-start gap-4"><div className="p-3 bg-orange-100 text-orange-600 rounded-lg"><Briefcase size={20} /></div><div className="flex-1"><h4 className="font-bold text-gray-800">{intern.role}</h4><p className="font-medium text-gray-600">{intern.company}</p><p className="text-xs text-gray-400 mt-1">{intern.duration}</p><div className="flex items-center gap-1 mt-2 text-xs text-blue-600 bg-blue-50 w-fit px-2 py-1 rounded"><Paperclip size={10}/> Proof: {intern.fileName}</div></div><button onClick={() => setInternships(internships.filter(i => i.id !== intern.id))} className="ml-auto text-gray-300 hover:text-red-500"><Trash2 size={16}/></button></div> ))}</div>
+                </div>
+                <div className="space-y-6">
+                    <div className="flex items-center justify-between"><h3 className="font-bold text-xl text-gray-800 flex items-center gap-2"><Award className="text-purple-500" size={24}/> Certifications</h3><button onClick={() => setShowCertForm(!showCertForm)} className="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded-lg font-medium flex items-center gap-1"><Plus size={16}/> Upload</button></div>
+                    {showCertForm && (
+                        <div className="bg-purple-50 p-4 rounded-xl border border-purple-200 space-y-3 animate-in slide-in-from-top-2">
+                            <input placeholder="Certificate Name (e.g. AWS)" className="w-full p-2 rounded border border-purple-200" value={newCert.name} onChange={(e) => setNewCert({...newCert, name: e.target.value})} />
+                            <input placeholder="Issuing Organization" className="w-full p-2 rounded border border-purple-200" value={newCert.issuer} onChange={(e) => setNewCert({...newCert, issuer: e.target.value})} />
+                            <input type="file" ref={certInputRef} onChange={handleCertFileChange} className="hidden" accept=".pdf,.jpg,.png" />
+                            <div onClick={() => certInputRef.current?.click()} className="border border-dashed border-purple-300 bg-white p-3 rounded text-center cursor-pointer text-sm text-purple-600 flex items-center justify-center gap-2"><Upload size={14}/> {selectedCertFile ? selectedCertFile.name : "Upload File"}</div>
+                            <button onClick={addCertificate} className="w-full bg-purple-600 text-white font-bold py-2 rounded-lg hover:bg-purple-700">Save Certificate</button>
+                        </div>
+                    )}
+                    <div className="space-y-4">
+                    {certificates.length === 0 && <p className="text-gray-400 text-sm italic">No certifications added yet.</p>}
+                    {certificates.map((cert, index) => ( 
+                        <div key={index} className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-start gap-4">
+                        <div className="p-3 bg-purple-100 text-purple-600 rounded-lg"><Award size={20} /></div>
+                        <div className="flex-1 overflow-hidden">
+                            <h4 className="font-bold text-gray-800 truncate">{cert.name}</h4>
+                            <p className="font-medium text-gray-600">{cert.issuer}</p>
+                            <div className="flex items-center gap-2 mt-2"><span className="text-xs bg-gray-100 px-2 py-0.5 rounded text-gray-500">File: {cert.fileName || "No File"}</span></div>
+                        </div>
+                        <button onClick={() => handleDeleteCertificate(index)} className="text-gray-300 hover:text-red-500"><Trash2 size={16}/></button>
+                        </div> 
+                    ))}
+                    </div>
+                </div>
             </div>
+
+            {/* Projects Section */}
             <div className="space-y-6">
-                <div className="flex items-center justify-between"><h3 className="font-bold text-xl text-gray-800 flex items-center gap-2"><Award className="text-purple-500" size={24}/> Certifications</h3><button onClick={() => setShowCertForm(!showCertForm)} className="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded-lg font-medium flex items-center gap-1"><Plus size={16}/> Upload</button></div>
-                {showCertForm && (
-                    <div className="bg-purple-50 p-4 rounded-xl border border-purple-200 space-y-3 animate-in slide-in-from-top-2">
-                        <input placeholder="Certificate Name (e.g. AWS)" className="w-full p-2 rounded border border-purple-200" value={newCert.name} onChange={(e) => setNewCert({...newCert, name: e.target.value})} />
-                        <input placeholder="Issuing Organization" className="w-full p-2 rounded border border-purple-200" value={newCert.issuer} onChange={(e) => setNewCert({...newCert, issuer: e.target.value})} />
-                        <input type="file" ref={certInputRef} onChange={handleCertFileChange} className="hidden" accept=".pdf,.jpg,.png" />
-                        <div onClick={() => certInputRef.current?.click()} className="border border-dashed border-purple-300 bg-white p-3 rounded text-center cursor-pointer text-sm text-purple-600 flex items-center justify-center gap-2"><Upload size={14}/> {selectedCertFile ? selectedCertFile.name : "Upload File"}</div>
-                        <button onClick={addCertificate} className="w-full bg-purple-600 text-white font-bold py-2 rounded-lg hover:bg-purple-700">Save Certificate</button>
+                <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-xl text-gray-800 flex items-center gap-2"><BookOpen className="text-blue-500" size={24}/> Projects</h3>
+                    <button onClick={() => setShowProjectForm(!showProjectForm)} className="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded-lg font-medium flex items-center gap-1"><Plus size={16}/> Add Project</button>
+                </div>
+                
+                {showProjectForm && (
+                    <div className="bg-blue-50 p-4 rounded-xl border border-blue-200 space-y-3 animate-in slide-in-from-top-2">
+                        <input placeholder="Project Title" className="w-full p-2 rounded border border-blue-200" value={newProject.title} onChange={(e) => setNewProject({...newProject, title: e.target.value})} />
+                        <textarea placeholder="Description" className="w-full p-2 rounded border border-blue-200 h-24 mt-2" value={newProject.description} onChange={(e) => setNewProject({...newProject, description: e.target.value})} />
+                        <input placeholder="Technologies (comma separated)" className="w-full p-2 rounded border border-blue-200 mt-2" value={newProject.technologies} onChange={(e) => setNewProject({...newProject, technologies: e.target.value})} />
+                        <input placeholder="Project Link (GitHub/Demo)" className="w-full p-2 rounded border border-blue-200 mt-2" value={newProject.link} onChange={(e) => setNewProject({...newProject, link: e.target.value})} />
+                        <button onClick={addProject} className="w-full bg-blue-600 text-white font-bold py-2 rounded-lg hover:bg-blue-700 mt-3">Save Project</button>
                     </div>
                 )}
-                <div className="space-y-4">{certificates.map(cert => ( <div key={cert.id} className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-start gap-4"><div className="p-3 bg-purple-100 text-purple-600 rounded-lg"><Award size={20} /></div><div className="flex-1 overflow-hidden"><h4 className="font-bold text-gray-800 truncate">{cert.name}</h4><p className="font-medium text-gray-600">{cert.issuer}</p><div className="flex items-center gap-2 mt-2"><span className="text-xs bg-gray-100 px-2 py-0.5 rounded text-gray-500">File: {cert.fileName}</span></div></div><button onClick={() => setCertificates(certificates.filter(c => c.id !== cert.id))} className="text-gray-300 hover:text-red-500"><Trash2 size={16}/></button></div> ))}</div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {projects.length === 0 && <p className="text-gray-400 text-sm italic col-span-2">No projects added yet.</p>}
+                  {projects.map((proj, index) => (
+                    <div key={index} className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col gap-2 relative group">
+                        <button onClick={() => handleDeleteProject(index)} className="absolute top-4 right-4 text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"><Trash2 size={16}/></button>
+                        <h4 className="font-bold text-gray-800 text-lg">{proj.title}</h4>
+                        <p className="text-sm text-gray-600 line-clamp-2">{proj.description}</p>
+                        <div className="flex flex-wrap gap-2 mt-1">
+                            {Array.isArray(proj.technologies) ? proj.technologies.map((tech: string, i: number) => (
+                                <span key={i} className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded-md border border-gray-200">{tech}</span>
+                            )) : null}
+                        </div>
+                        {proj.link && <a href={proj.link} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline mt-2 flex items-center gap-1"><Hash size={12}/> View Project</a>}
+                    </div>
+                  ))}
+                </div>
             </div>
           </div>
         )}

@@ -14,6 +14,13 @@ export interface IUser extends Document {
   phone?: string;
   skills?: string;
   state?: string;
+  bio?: string;
+  image?: string;
+  notificationPreferences?: {
+    email: boolean;
+    sms: boolean;
+    browser: boolean;
+  };
   matchPassword: (enteredPassword: string) => Promise<boolean>;
 }
 
@@ -36,6 +43,13 @@ const UserSchema: Schema = new Schema(
     phone: { type: String, default: "" },
     skills: { type: String, default: "" },
     state: { type: String, default: "Punjab" },
+    bio: { type: String, default: "" },
+    image: { type: String, default: "" }, // URL to image
+    notificationPreferences: {
+      email: { type: Boolean, default: true },
+      sms: { type: Boolean, default: true },
+      browser: { type: Boolean, default: true }
+    }
   },
   { timestamps: true }
 );

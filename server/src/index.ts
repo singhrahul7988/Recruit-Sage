@@ -9,6 +9,7 @@ import jobRoutes from './routes/jobRoutes';         // <--- WAS MISSING
 import networkRoutes from './routes/networkRoutes'; // <--- WAS MISSING
 import placementRoutes from './routes/placementRoutes';
 import notificationRoutes from './routes/notificationRoutes';
+import studentRoutes from './routes/studentRoutes';
 
 dotenv.config();
 connectDB();
@@ -24,6 +25,7 @@ app.use('/api/jobs', jobRoutes);        // <--- WAS MISSING (Fixes Job Feed 404)
 app.use('/api/network', networkRoutes); // <--- WAS MISSING (Fixes Partnership 404)
 app.use('/api/placements', placementRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/student', studentRoutes);
 
 app.get('/', (req, res) => {
   res.send('API is running...');
