@@ -1,5 +1,3 @@
-I have read `summary.md` and explored the project structure. I have a clear understanding of the **Placement Portal** context.
-
 ### Project Overview
 - **Goal**: A multi-role platform connecting **Colleges**, **Companies**, and **Students** for campus placements.
 - **Tech Stack**:

@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import CollegeLayout from "../../../components/CollegeLayout";
+import CollegeLayout from "@/components/CollegeLayout";
 import {
   Users,
   Briefcase,
