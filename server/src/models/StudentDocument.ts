@@ -5,6 +5,9 @@ export interface IDocument extends Document {
   title: string;
   type: "Resume" | "Transcript" | "Certificate" | "ID" | "Other";
   url: string;
+  fileName: string;
+  originalName: string;
+  mimeType: string;
   size: string; // e.g. "2.4 MB"
   verified: boolean;
   status: "Pending" | "Verified" | "Rejected";
@@ -21,6 +24,9 @@ const DocumentSchema  = new Schema<IDocument>(
       default: "Other" 
     },
     url: { type: String, required: true },
+    fileName: { type: String, required: true },
+    originalName: { type: String, required: true },
+    mimeType: { type: String, default: "application/octet-stream" },
     size: { type: String, default: "0 KB" },
     verified: { type: Boolean, default: false },
     status: { 

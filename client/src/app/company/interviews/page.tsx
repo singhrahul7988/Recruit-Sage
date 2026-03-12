@@ -1,22 +1,42 @@
 "use client";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import CompanyLayout from "../../../components/CompanyLayout";
 import { Search, ArrowUpRight, Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import TopBarActions from "../../../components/TopBarActions";
+import api from "@/lib/api";
 
-type Interview = {
-  id: string;
-  time: string;
-  duration: string;
-  name: string;
-  role: string;
-  status: string;
+type InterviewItem = {
+  _id: string;
+  scheduledAt: string;
+  durationMinutes: number;
+  status: "Scheduled" | "Completed" | "Cancelled" | "Rescheduled";
+  mode: "Online" | "Offline";
+  location?: string;
+  notes?: string;
+  roundNumber: number;
+  type: string;
+  studentId?: {
+    _id: string;
+    name: string;
+    email?: string;
+    branch?: string;
+  };
+  jobId?: {
+    _id: string;
+    title: string;
+  };
 };
 
-type FeedbackItem = {
-  id: string;
-  name: string;
-  time: string;
+type ApplicationOption = {
+  _id: string;
+  status: string;
+  studentId?: {
+    name: string;
+    branch?: string;
+  };
+  jobId?: {
+    title: string;
+  };
 };
 
 export default function InterviewsPage() {
@@ -24,41 +44,83 @@ export default function InterviewsPage() {
   const [scheduleDate, setScheduleDate] = useState(new Date());
   const [calendarMonth, setCalendarMonth] = useState(new Date());
   const [showForm, setShowForm] = useState(false);
+  const [interviews, setInterviews] = useState<InterviewItem[]>([]);
+  const [applications, setApplications] = useState<ApplicationOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [actionMessage, setActionMessage] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
-    name: "",
-    role: "",
-    time: "",
-    duration: "30 min",
-    status: "Scheduled",
+    applicationId: "",
+    scheduledAt: "",
+    durationMinutes: "30",
+    type: "Technical",
+    roundNumber: "1",
+    mode: "Online",
+    location: "",
+    notes: "",
   });
 
-  const [interviews, setInterviews] = useState<Interview[]>([
-    { id: "int-1", time: "09:30 AM", duration: "60 min", name: "Rohan Das", role: "Senior Frontend Engineer", status: "Live Now" },
-    { id: "int-2", time: "11:00 AM", duration: "45 min", name: "Kavya Sharma", role: "Product Designer", status: "Scheduled" },
-    { id: "int-3", time: "02:00 PM", duration: "30 min", name: "Amit Patel", role: "Backend Intern", status: "Confirmed" },
-  ]);
+  const getStoredUserId = () => {
+    const storedUser = localStorage.getItem("user");
+    if (!storedUser) return "";
+    try {
+      return JSON.parse(storedUser)._id || "";
+    } catch {
+      return "";
+    }
+  };
 
-  const [feedbackRequired, setFeedbackRequired] = useState<FeedbackItem[]>([
-    { id: "fb-1", name: "Arjun Reddy", time: "Yesterday, 4:00 PM" },
-    { id: "fb-2", name: "Priya Singh", time: "Oct 24, 11:00 AM" },
-  ]);
+  const loadData = async () => {
+    try {
+      setLoading(true);
+      const userId = getStoredUserId();
+      if (!userId) {
+        setErrorMsg("Session missing. Please log in again.");
+        setLoading(false);
+        return;
+      }
+
+      const [interviewRes, appRes] = await Promise.all([
+        api.get(`/api/jobs/company/${userId}/interviews`),
+        api.get(`/api/jobs/company/${userId}/applications`),
+      ]);
+
+      setInterviews(interviewRes.data || []);
+      setApplications((appRes.data || []).filter((item: ApplicationOption) => item.status !== "Rejected"));
+      setErrorMsg("");
+    } catch (error: any) {
+      setErrorMsg(error.response?.data?.message || "Failed to load interviews.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
 
   const filteredInterviews = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    if (!term) return interviews;
     return interviews.filter((interview) => {
-      return (
-        interview.name.toLowerCase().includes(term) ||
-        interview.role.toLowerCase().includes(term)
-      );
+      if (!term) return true;
+      return [
+        interview.studentId?.name,
+        interview.jobId?.title,
+        interview.studentId?.branch,
+        interview.type,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(term);
     });
   }, [interviews, searchTerm]);
 
-  const filteredFeedback = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
-    if (!term) return feedbackRequired;
-    return feedbackRequired.filter((item) => item.name.toLowerCase().includes(term));
-  }, [feedbackRequired, searchTerm]);
+  const feedbackRequired = useMemo(
+    () => interviews.filter((interview) => interview.status === "Scheduled" && new Date(interview.scheduledAt).getTime() < Date.now()),
+    [interviews]
+  );
 
   const handlePrevDay = () => {
     setScheduleDate((prev) => new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() - 1));
@@ -76,37 +138,50 @@ export default function InterviewsPage() {
     setCalendarMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
   };
 
-  const handleAddInterview = (event: React.FormEvent) => {
+  const handleAddInterview = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!formData.name.trim() || !formData.role.trim() || !formData.time.trim()) {
-      alert("Please fill in candidate, role, and time.");
-      return;
+    try {
+      setSubmitting(true);
+      const userId = getStoredUserId();
+      if (!userId) {
+        setActionMessage("Session missing. Please log in again.");
+        return;
+      }
+
+      await api.post(`/api/jobs/company/${userId}/interviews`, {
+        ...formData,
+        durationMinutes: Number(formData.durationMinutes),
+        roundNumber: Number(formData.roundNumber),
+      });
+
+      setActionMessage("Interview scheduled.");
+      setShowForm(false);
+      setFormData({
+        applicationId: "",
+        scheduledAt: "",
+        durationMinutes: "30",
+        type: "Technical",
+        roundNumber: "1",
+        mode: "Online",
+        location: "",
+        notes: "",
+      });
+      await loadData();
+    } catch (error: any) {
+      setActionMessage(error.response?.data?.message || "Failed to schedule interview.");
+    } finally {
+      setSubmitting(false);
     }
-    setInterviews((prev) => [
-      ...prev,
-      {
-        id: `int-${Date.now()}`,
-        name: formData.name.trim(),
-        role: formData.role.trim(),
-        time: formData.time.trim(),
-        duration: formData.duration,
-        status: formData.status,
-      },
-    ]);
-    setFormData({ name: "", role: "", time: "", duration: "30 min", status: "Scheduled" });
-    setShowForm(false);
   };
 
-  const handleJoinMeeting = () => {
-    window.open("https://meet.google.com", "_blank", "noopener,noreferrer");
-  };
-
-  const handleSubmitScorecard = (id: string) => {
-    setFeedbackRequired((prev) => prev.filter((item) => item.id !== id));
-  };
-
-  const handleCalendarSync = () => {
-    window.open("https://calendar.google.com", "_blank", "noopener,noreferrer");
+  const updateInterviewStatus = async (id: string, status: InterviewItem["status"]) => {
+    try {
+      await api.put(`/api/jobs/interviews/${id}/status`, { status });
+      setActionMessage(`Interview marked ${status.toLowerCase()}.`);
+      await loadData();
+    } catch (error: any) {
+      setActionMessage(error.response?.data?.message || "Failed to update interview.");
+    }
   };
 
   const monthLabel = calendarMonth.toLocaleString("en-US", { month: "long", year: "numeric" });
@@ -119,8 +194,7 @@ export default function InterviewsPage() {
         <header className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-semibold text-slate-900">Interview Schedule</h1>
-            <span className="text-sm text-slate-400">October 2023</span>
-            <span className="text-xs text-blue-600 bg-blue-50 px-2 py-1 rounded-full">Week 43</span>
+            <span className="text-sm text-slate-400">Live recruiter calendar</span>
           </div>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
@@ -142,60 +216,92 @@ export default function InterviewsPage() {
           </div>
         </header>
 
+        {(errorMsg || actionMessage) && (
+          <div
+            className={`mb-6 rounded-lg px-4 py-3 text-sm ${
+              errorMsg ? "border border-red-200 bg-red-50 text-red-700" : "border border-amber-200 bg-amber-50 text-amber-700"
+            }`}
+          >
+            {errorMsg || actionMessage}
+          </div>
+        )}
+
         {showForm && (
           <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <div className="text-sm font-semibold text-slate-800">Schedule New Interview</div>
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                className="text-xs text-slate-500"
-              >
+              <button type="button" onClick={() => setShowForm(false)} className="text-xs text-slate-500">
                 Close
               </button>
             </div>
             <form onSubmit={handleAddInterview} className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <select
+                className="p-3 border border-slate-200 rounded-lg text-sm bg-white md:col-span-2"
+                value={formData.applicationId}
+                onChange={(event) => setFormData({ ...formData, applicationId: event.target.value })}
+                required
+              >
+                <option value="">Select candidate</option>
+                {applications.map((application) => (
+                  <option key={application._id} value={application._id}>
+                    {application.studentId?.name || "Student"} • {application.jobId?.title || "Role"}
+                  </option>
+                ))}
+              </select>
               <input
-                placeholder="Candidate name"
+                type="datetime-local"
                 className="p-3 border border-slate-200 rounded-lg text-sm"
-                value={formData.name}
-                onChange={(event) => setFormData({ ...formData, name: event.target.value })}
-              />
-              <input
-                placeholder="Role"
-                className="p-3 border border-slate-200 rounded-lg text-sm"
-                value={formData.role}
-                onChange={(event) => setFormData({ ...formData, role: event.target.value })}
-              />
-              <input
-                placeholder="Time (e.g. 03:00 PM)"
-                className="p-3 border border-slate-200 rounded-lg text-sm"
-                value={formData.time}
-                onChange={(event) => setFormData({ ...formData, time: event.target.value })}
+                value={formData.scheduledAt}
+                onChange={(event) => setFormData({ ...formData, scheduledAt: event.target.value })}
+                required
               />
               <select
                 className="p-3 border border-slate-200 rounded-lg text-sm bg-white"
-                value={formData.duration}
-                onChange={(event) => setFormData({ ...formData, duration: event.target.value })}
+                value={formData.durationMinutes}
+                onChange={(event) => setFormData({ ...formData, durationMinutes: event.target.value })}
               >
-                <option value="30 min">30 min</option>
-                <option value="45 min">45 min</option>
-                <option value="60 min">60 min</option>
+                <option value="30">30 min</option>
+                <option value="45">45 min</option>
+                <option value="60">60 min</option>
               </select>
+              <input
+                placeholder="Interview type"
+                className="p-3 border border-slate-200 rounded-lg text-sm"
+                value={formData.type}
+                onChange={(event) => setFormData({ ...formData, type: event.target.value })}
+              />
+              <input
+                type="number"
+                min="1"
+                className="p-3 border border-slate-200 rounded-lg text-sm"
+                value={formData.roundNumber}
+                onChange={(event) => setFormData({ ...formData, roundNumber: event.target.value })}
+              />
               <select
                 className="p-3 border border-slate-200 rounded-lg text-sm bg-white"
-                value={formData.status}
-                onChange={(event) => setFormData({ ...formData, status: event.target.value })}
+                value={formData.mode}
+                onChange={(event) => setFormData({ ...formData, mode: event.target.value })}
               >
-                <option value="Scheduled">Scheduled</option>
-                <option value="Confirmed">Confirmed</option>
-                <option value="Live Now">Live Now</option>
+                <option value="Online">Online</option>
+                <option value="Offline">Offline</option>
               </select>
-              <div className="md:col-span-3 flex items-center gap-3">
-                <button className="bg-blue-600 text-white px-5 py-3 rounded-lg text-sm font-semibold">
-                  Add Interview
+              <input
+                placeholder={formData.mode === "Online" ? "Meeting link" : "Venue"}
+                className="p-3 border border-slate-200 rounded-lg text-sm"
+                value={formData.location}
+                onChange={(event) => setFormData({ ...formData, location: event.target.value })}
+              />
+              <textarea
+                placeholder="Notes"
+                className="p-3 border border-slate-200 rounded-lg text-sm md:col-span-4"
+                value={formData.notes}
+                onChange={(event) => setFormData({ ...formData, notes: event.target.value })}
+                rows={3}
+              />
+              <div className="md:col-span-4 flex items-center gap-3">
+                <button disabled={submitting} className="bg-blue-600 text-white px-5 py-3 rounded-lg text-sm font-semibold disabled:opacity-60">
+                  {submitting ? "Scheduling..." : "Add Interview"}
                 </button>
-                <span className="text-xs text-slate-500">Interview will be added to today's list.</span>
               </div>
             </form>
           </div>
@@ -209,54 +315,72 @@ export default function InterviewsPage() {
                 <div className="text-sm font-semibold text-slate-700">Today, {scheduleLabel}</div>
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePrevDay}
-                  className="h-8 w-8 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-500"
-                >
+                <button type="button" onClick={handlePrevDay} className="h-8 w-8 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-500">
                   <ChevronLeft size={16} />
                 </button>
-                <button
-                  type="button"
-                  onClick={handleNextDay}
-                  className="h-8 w-8 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-500"
-                >
+                <button type="button" onClick={handleNextDay} className="h-8 w-8 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-500">
                   <ChevronRight size={16} />
                 </button>
               </div>
             </div>
 
             <div className="space-y-4">
-              {filteredInterviews.map((interview) => (
-                <div key={interview.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                      <div className="text-xs text-slate-400 w-20">{interview.time}</div>
-                      <div>
-                        <div className="text-sm font-semibold text-slate-800">{interview.name}</div>
-                        <div className="text-xs text-slate-500">{interview.role}</div>
-                        <div className="text-xs text-slate-400">{interview.duration}</div>
+              {loading ? (
+                <div className="text-sm text-slate-500">Loading interviews...</div>
+              ) : filteredInterviews.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-6 text-sm text-slate-400">No interviews scheduled.</div>
+              ) : (
+                filteredInterviews.map((interview) => (
+                  <div key={interview._id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-4">
+                        <div className="text-xs text-slate-400 w-28">
+                          {new Date(interview.scheduledAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </div>
+                        <div>
+                          <div className="text-sm font-semibold text-slate-800">{interview.studentId?.name || "Student"}</div>
+                          <div className="text-xs text-slate-500">
+                            {interview.jobId?.title || "Role"} • Round {interview.roundNumber} • {interview.type}
+                          </div>
+                          <div className="text-xs text-slate-400 mt-1">{interview.durationMinutes} min • {interview.mode}</div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span
+                          className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                            interview.status === "Completed"
+                              ? "bg-emerald-50 text-emerald-600"
+                              : interview.status === "Scheduled"
+                              ? "bg-blue-50 text-blue-600"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {interview.status}
+                        </span>
+                        {interview.mode === "Online" && interview.location && (
+                          <a
+                            href={interview.location}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm text-slate-600"
+                          >
+                            Join Meeting
+                          </a>
+                        )}
+                        {interview.status !== "Completed" && (
+                          <button
+                            type="button"
+                            onClick={() => updateInterviewStatus(interview._id, "Completed")}
+                            className="px-3 py-1.5 rounded-lg border border-emerald-200 text-emerald-600 text-sm font-semibold"
+                          >
+                            Mark Complete
+                          </button>
+                        )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                        interview.status === "Live Now" ? "bg-emerald-50 text-emerald-600" :
-                        interview.status === "Scheduled" ? "bg-blue-50 text-blue-600" :
-                        "bg-slate-100 text-slate-600"
-                      }`}>
-                        {interview.status}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleJoinMeeting}
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm text-slate-600"
-                      >
-                        Join Meeting
-                      </button>
-                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
 
@@ -265,18 +389,10 @@ export default function InterviewsPage() {
               <div className="flex items-center justify-between mb-3">
                 <div className="text-sm font-semibold text-slate-800">{monthLabel}</div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handlePrevMonth}
-                    className="h-7 w-7 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-500"
-                  >
+                  <button type="button" onClick={handlePrevMonth} className="h-7 w-7 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-500">
                     <ChevronLeft size={14} />
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleNextMonth}
-                    className="h-7 w-7 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-500"
-                  >
+                  <button type="button" onClick={handleNextMonth} className="h-7 w-7 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-500">
                     <ChevronRight size={14} />
                   </button>
                 </div>
@@ -303,18 +419,18 @@ export default function InterviewsPage() {
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-              <div className="text-sm font-semibold text-slate-800 mb-3">Feedback Required</div>
+              <div className="text-sm font-semibold text-slate-800 mb-3">Follow-up Required</div>
               <div className="space-y-3">
-                {filteredFeedback.length === 0 ? (
+                {feedbackRequired.length === 0 ? (
                   <div className="text-xs text-slate-500">All scorecards are up to date.</div>
                 ) : (
-                  filteredFeedback.map((item) => (
-                    <div key={item.id} className="border border-slate-100 rounded-xl p-3">
-                      <div className="text-sm font-semibold text-slate-800">{item.name}</div>
-                      <div className="text-xs text-slate-500">{item.time}</div>
+                  feedbackRequired.map((item) => (
+                    <div key={item._id} className="border border-slate-100 rounded-xl p-3">
+                      <div className="text-sm font-semibold text-slate-800">{item.studentId?.name || "Candidate"}</div>
+                      <div className="text-xs text-slate-500">{item.jobId?.title || "Role"}</div>
                       <button
                         type="button"
-                        onClick={() => handleSubmitScorecard(item.id)}
+                        onClick={() => updateInterviewStatus(item._id, "Completed")}
                         className="mt-3 w-full px-3 py-2 rounded-lg border border-blue-200 text-blue-600 text-sm font-semibold"
                       >
                         Submit Scorecard
@@ -323,18 +439,6 @@ export default function InterviewsPage() {
                   ))
                 )}
               </div>
-            </div>
-
-            <div className="bg-blue-600 text-white rounded-2xl p-4 shadow-sm">
-              <div className="text-sm font-semibold mb-2">Schedule Sync</div>
-              <p className="text-xs text-blue-100 mb-4">Review availability for next week interviews.</p>
-              <button
-                type="button"
-                onClick={handleCalendarSync}
-                className="w-full bg-white text-blue-700 rounded-lg py-2 text-sm font-semibold"
-              >
-                Check Calendar
-              </button>
             </div>
           </div>
         </div>

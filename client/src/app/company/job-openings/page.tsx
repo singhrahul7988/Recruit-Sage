@@ -18,6 +18,7 @@ type Job = {
   status?: string;
   deadline?: string;
   createdAt?: string;
+  applicantCount?: number;
   criteria?: {
     branches?: string[];
   };
@@ -65,7 +66,7 @@ export default function JobOpenings() {
   }, []);
 
   const activeJobs = jobs.filter((job) => job.status === "Open").length;
-  const totalApplicants = jobs.length * 12 + 120;
+  const totalApplicants = jobs.reduce((sum, job) => sum + (job.applicantCount || 0), 0);
   const closingSoon = jobs.filter((job) => {
     if (!job.deadline) return false;
     const days = (new Date(job.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24);
@@ -267,7 +268,7 @@ export default function JobOpenings() {
                             {job.criteria?.branches?.[0] || "General"}
                           </span>
                         </td>
-                        <td className="p-4 text-slate-600">{12 + index * 4}</td>
+                        <td className="p-4 text-slate-600">{job.applicantCount || 0}</td>
                         <td className="p-4 text-slate-500">
                           {job.createdAt ? new Date(job.createdAt).toLocaleDateString() : "N/A"}
                         </td>

@@ -113,7 +113,9 @@ export default function CompanyLayout({ children }: LayoutProps) {
                 <button
                   key={item.name}
                   onClick={() => router.push(item.path)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all justify-center ${isCollapsed ? "justify-center" : ""} ${
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all ${
+                    isCollapsed ? "justify-center" : "justify-start"
+                  } ${
                     isActive
                       ? "bg-blue-50 text-blue-700 font-semibold"
                       : "text-slate-600 hover:bg-slate-100"
