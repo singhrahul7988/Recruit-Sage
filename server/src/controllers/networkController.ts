@@ -163,8 +163,26 @@ export const respondToRequest = async (req: AuthRequest, res: Response): Promise
       res.status(404).json({ message: "Partnership not found." });
       return;
     }
-    if (String(partnership.recipientId) !== String(req.userId)) {
-      res.status(403).json({ message: "Only the recipient can respond to this request." });
+
+    const responder = await User.findById(req.userId).select('role collegeId');
+    if (!responder) {
+      res.status(404).json({ message: "User not found." });
+      return;
+    }
+
+    const isDirectRecipient = String(partnership.recipientId) === String(req.userId);
+    let isRecipientCollegeMember = false;
+
+    if (!isDirectRecipient && responder.role === 'college_member' && responder.collegeId) {
+      const recipient = await User.findById(partnership.recipientId).select('role');
+      isRecipientCollegeMember =
+        !!recipient &&
+        recipient.role === 'college' &&
+        String(responder.collegeId) === String(partnership.recipientId);
+    }
+
+    if (!isDirectRecipient && !isRecipientCollegeMember) {
+      res.status(403).json({ message: "Only the recipient college can respond to this request." });
       return;
     }
 

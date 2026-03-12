@@ -85,8 +85,8 @@ export default function JobFeed() {
     if (filterType === "Eligible") {
       result = result.filter(job => {
         const isCgpaOk = studentProfile.cgpa >= (job.criteria?.minCgpa || 0);
-        // const isBranchOk = !job.criteria?.branches?.length || job.criteria.branches.includes(studentProfile.branch);
-        return isCgpaOk;
+        const isBranchOk = !job.criteria?.branches?.length || job.criteria.branches.includes(studentProfile.branch);
+        return isCgpaOk && isBranchOk;
       });
     }
 

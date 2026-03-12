@@ -1,4 +1,6 @@
 import { Request, Response } from "express";
+import fs from "fs";
+import path from "path";
 import Application from "../models/Application";
 import Job from "../models/Job";
 import Interview from "../models/Interview";
@@ -6,10 +8,54 @@ import StudentAcademic from "../models/StudentAcademic";
 import User from "../models/User";
 import Notification from "../models/Notification";
 import StudentDocument from "../models/StudentDocument";
+
+type AuthRequest = Request & {
+  userId?: string;
+  file?: Express.Multer.File;
+};
+
+const createEmptyAcademicProfile = async (userId: string) => {
+  const user = await User.findById(userId).select("cgpa");
+  return StudentAcademic.create({
+    studentId: userId,
+    cgpa: Number.parseFloat(String(user?.cgpa || "0")) || 0,
+    facultyAdvisor: {
+      name: "Not Assigned",
+      email: "",
+      role: "",
+      officeHours: "",
+    },
+    courses: [],
+    certifications: [],
+    internships: [],
+    projects: [],
+  });
+};
+
+const getOrCreateAcademicProfile = async (userId: string) => {
+  let academic = await StudentAcademic.findOne({ studentId: userId });
+  if (!academic) {
+    academic = await createEmptyAcademicProfile(userId);
+  }
+  return academic;
+};
+
+const formatBytes = (bytes: number) => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
+};
+
+const resolveUploadPath = (url: string) => {
+  const relativePath = url.replace(/^\/+/, "");
+  return path.resolve(process.cwd(), relativePath);
+};
 // Get Student Dashboard Stats & Overview Data
 export const getDashboardData = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
+    const userId = (req as AuthRequest).userId;
 
     // 1. Get Application Stats
     const applications = await Application.find({ studentId: userId });
@@ -35,7 +81,14 @@ export const getDashboardData = async (req: Request, res: Response) => {
     })
     .sort({ updatedAt: -1 })
     .limit(5)
-    .populate("jobId", "title companyName location");
+    .populate({
+      path: "jobId",
+      select: "title location companyId",
+      populate: {
+        path: "companyId",
+        select: "name",
+      },
+    });
 
     // 4. Get Notices (Real data from Notifications)
     const notifications = await Notification.find({ userId: userId, read: false })
@@ -49,17 +102,18 @@ export const getDashboardData = async (req: Request, res: Response) => {
       type: n.type === "drive_posted" ? "urgent" : "info"
     }));
 
-    // Fallback if no notifications (for demo feel)
-    if (notices.length === 0) {
-        notices.push(
-            { id: "1", title: "Welcome to your dashboard!", date: "Today", type: "info" }
-        );
-    }
-
     res.json({
       stats: { totalApplied, inReview, interviews, offers },
       upcomingInterviews,
-      activeApplications,
+      activeApplications: activeApplications.map((application: any) => ({
+        ...application.toObject(),
+        jobId: application.jobId
+          ? {
+              ...application.jobId.toObject(),
+              companyName: application.jobId.companyId?.name || "Company",
+            }
+          : null,
+      })),
       notices
     });
   } catch (error) {
@@ -67,60 +121,11 @@ export const getDashboardData = async (req: Request, res: Response) => {
   }
 };
 
-// Get Academic Profile (Auto-create if missing for demo)
+// Get Academic Profile
 export const getAcademicProfile = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
-    let academic = await StudentAcademic.findOne({ studentId: userId });
-
-    if (!academic) {
-      // Seed default data for the demo
-      academic = await StudentAcademic.create({
-        studentId: userId,
-        cgpa: 8.90,
-        creditsEarned: 142,
-        totalCredits: 160,
-        attendance: 92,
-        activeBacklogs: 0,
-        currentSemester: 6,
-        courses: [
-          { code: "CS501", title: "Operating Systems", credits: 4, grade: "A", status: "Pass", semester: 5 },
-          { code: "CS502", title: "DBMS", credits: 4, grade: "A-", status: "Pass", semester: 5 },
-          { code: "CS503", title: "Computer Networks", credits: 3, grade: "B+", status: "Pass", semester: 5 },
-          { code: "MA501", title: "Advanced Statistics", credits: 3, grade: "A", status: "Pass", semester: 5 },
-          { code: "HU501", title: "Technical Writing", credits: 2, grade: "O", status: "Pass", semester: 5 },
-          { code: "CS601", title: "Machine Learning", credits: 4, status: "In Progress", semester: 6 },
-          { code: "CS602", title: "Compiler Design", credits: 4, status: "In Progress", semester: 6 },
-          { code: "CS603", title: "Cloud Computing", credits: 3, status: "In Progress", semester: 6 }
-        ],
-        facultyAdvisor: {
-          name: "Dr. Sarah Jenkins",
-          email: "s.jenkins@university.edu",
-          role: "Assoc. Professor, CS",
-          officeHours: "Tue/Thu 2-4 PM"
-        },
-        certifications: [
-          { name: "AWS Certified Cloud Practitioner", issuer: "AWS", date: "Aug 2023", validUntil: "2026" },
-          { name: "Google Data Analytics Pro", issuer: "Google", date: "May 2023" }
-        ],
-        internships: [
-          { role: "Frontend Developer Intern", company: "TechCorp Inc.", duration: "May 2023 - July 2023", description: "Built responsive UI components using React." },
-          { role: "Data Science Intern", company: "DataViz LLC", duration: "Jan 2023 - Mar 2023", description: "Analyzed customer trends using Python." }
-        ],
-        projects: [
-          { 
-            title: "E-commerce Microservices", 
-            description: "Scalable backend using Spring Boot and Docker", 
-            technologies: ["Java", "Spring Boot", "Docker"] 
-          },
-          { 
-            title: "Sentiment Analysis Dashboard", 
-            description: "Real-time Twitter sentiment analysis tool", 
-            technologies: ["Python", "React", "NLP"] 
-          }
-        ]
-      });
-    }
+    const userId = (req as AuthRequest).userId;
+    const academic = await getOrCreateAcademicProfile(String(userId));
 
     res.json(academic);
   } catch (error) {
@@ -131,7 +136,7 @@ export const getAcademicProfile = async (req: Request, res: Response) => {
 // Apply for a Job
 export const applyForJob = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
+    const userId = (req as AuthRequest).userId;
     const { jobId } = req.body;
 
     const existing = await Application.findOne({ studentId: userId, jobId });
@@ -145,11 +150,7 @@ export const applyForJob = async (req: Request, res: Response) => {
       return res.status(404).json({ message: "Job not found" });
     }
 
-    const studentAcademic = await StudentAcademic.findOne({ studentId: userId });
-    // Allow application if profile missing? Maybe not.
-    if (!studentAcademic) {
-       return res.status(400).json({ message: "Academic profile missing. Please contact admin." });
-    }
+    const studentAcademic = await getOrCreateAcademicProfile(String(userId));
 
     if (job.criteria) {
        if (job.criteria.minCgpa && studentAcademic.cgpa < job.criteria.minCgpa) {
@@ -182,11 +183,27 @@ export const applyForJob = async (req: Request, res: Response) => {
 // Get Applications
 export const getApplications = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
+    const userId = (req as AuthRequest).userId;
     const applications = await Application.find({ studentId: userId })
-      .populate("jobId")
+      .populate({
+        path: "jobId",
+        populate: {
+          path: "companyId",
+          select: "name",
+        },
+      })
       .sort({ updatedAt: -1 });
-    res.json(applications);
+    res.json(
+      applications.map((application: any) => ({
+        ...application.toObject(),
+        jobId: application.jobId
+          ? {
+              ...application.jobId.toObject(),
+              companyName: application.jobId.companyId?.name || "Company",
+            }
+          : null,
+      }))
+    );
   } catch (error) {
     res.status(500).json({ message: "Error fetching applications", error });
   }
@@ -195,40 +212,8 @@ export const getApplications = async (req: Request, res: Response) => {
 // Get Interviews
 export const getInterviews = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
-    let interviews = await Interview.find({ studentId: userId }).sort({ scheduledAt: 1 });
-
-    // Seed data if empty (for demo purposes)
-    if (interviews.length === 0) {
-      // Find an application to attach interview to
-      const application = await Application.findOne({ studentId: userId }).populate("jobId");
-      
-      if (application) {
-        const job = application.jobId as any;
-        const newInterview = await Interview.create({
-          studentId: userId,
-          jobId: application.jobId,
-          applicationId: application._id,
-          companyName: job.companyName || "Tech Corp", // Fallback if job doesn't have companyName populated/typed
-          jobTitle: job.title,
-          type: "Technical",
-          roundNumber: 1,
-          scheduledAt: new Date(Date.now() + 86400000 * 2), // 2 days from now
-          durationMinutes: 60,
-          mode: "Online",
-          location: "https://meet.google.com/abc-defg-hij",
-          status: "Scheduled",
-          notes: "Please prepare for system design questions."
-        });
-        
-        // Update application status
-        application.status = "Interview Scheduled";
-        await application.save();
-        
-        interviews = [newInterview];
-      }
-    }
-
+    const userId = (req as AuthRequest).userId;
+    const interviews = await Interview.find({ studentId: userId }).sort({ scheduledAt: 1 });
     res.json(interviews);
   } catch (error) {
     res.status(500).json({ message: "Error fetching interviews", error });
@@ -238,7 +223,7 @@ export const getInterviews = async (req: Request, res: Response) => {
 // Update Academic Profile (Portfolio)
 export const updateAcademicProfile = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
+    const userId = (req as AuthRequest).userId;
     const { internships, certifications, projects } = req.body;
 
     // VALIDATION
@@ -261,11 +246,7 @@ export const updateAcademicProfile = async (req: Request, res: Response) => {
         }
     }
 
-    let academic = await StudentAcademic.findOne({ studentId: userId });
-
-    if (!academic) {
-      academic = new StudentAcademic({ studentId: userId });
-    }
+    const academic = await getOrCreateAcademicProfile(String(userId));
 
     if (internships) academic.internships = internships;
     if (certifications) academic.certifications = certifications;
@@ -282,7 +263,7 @@ export const updateAcademicProfile = async (req: Request, res: Response) => {
 
 export const getDocuments = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
+    const userId = (req as AuthRequest).userId;
     const documents = await StudentDocument.find({ studentId: userId }).sort({ createdAt: -1 });
     res.json(documents);
   } catch (error) {
@@ -292,17 +273,29 @@ export const getDocuments = async (req: Request, res: Response) => {
 
 export const uploadDocument = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
-    const { title, type, size } = req.body;
+    const authReq = req as AuthRequest;
+    const userId = authReq.userId;
+    const file = authReq.file;
+    const { title, type } = req.body;
 
-    // In a real app, we would handle file upload here (e.g., to S3 or disk)
-    // For now, we simulate it by creating a record with a fake URL
+    if (!file) {
+      res.status(400).json({ message: "A file is required." });
+      return;
+    }
+    if (!title || !type) {
+      res.status(400).json({ message: "Document title and type are required." });
+      return;
+    }
+
     const newDoc = await StudentDocument.create({
       studentId: userId,
       title,
       type,
-      url: `https://fake-storage.com/${userId}/${Date.now()}.pdf`,
-      size: size || "1.2 MB",
+      url: `/uploads/student-documents/${file.filename}`,
+      fileName: file.filename,
+      originalName: file.originalname,
+      mimeType: file.mimetype,
+      size: formatBytes(file.size),
       status: "Pending"
     });
 
@@ -314,13 +307,19 @@ export const uploadDocument = async (req: Request, res: Response) => {
 
 export const deleteDocument = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
+    const userId = (req as AuthRequest).userId;
     const { id } = req.params;
 
     const doc = await StudentDocument.findOneAndDelete({ _id: id, studentId: userId });
 
     if (!doc) {
       return res.status(404).json({ message: "Document not found" });
+    }
+
+    try {
+      fs.unlinkSync(resolveUploadPath(doc.url));
+    } catch {
+      // Ignore missing files so metadata cleanup still succeeds.
     }
 
     res.json({ message: "Document deleted successfully" });
@@ -333,7 +332,7 @@ export const deleteDocument = async (req: Request, res: Response) => {
 
 export const updateSettings = async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
+    const userId = (req as AuthRequest).userId;
     const { name, phone, bio, password, notificationPreferences } = req.body;
 
     const user = await User.findById(userId);

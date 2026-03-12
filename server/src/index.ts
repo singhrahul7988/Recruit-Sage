@@ -1,6 +1,7 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
+import path from 'path';
 import connectDB from './config/db';
 
 // --- 1. IMPORT ROUTES ---
@@ -18,6 +19,7 @@ const app = express();
 
 app.use(express.json());
 app.use(cors());
+app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
 // --- 2. USE ROUTES ---
 app.use('/api/auth', authRoutes);
