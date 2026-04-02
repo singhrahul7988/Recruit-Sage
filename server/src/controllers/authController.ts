@@ -1,11 +1,12 @@
 import { Request, Response } from 'express';
 import User, { IUser } from '../models/User'; // Import IUser interface
 import jwt from 'jsonwebtoken';
+import { getRequiredEnv } from '../config/env';
 
 type AuthRequest = Request & { userId?: string };
 
 const generateToken = (id: string) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'secret', {
+  return jwt.sign({ id }, getRequiredEnv('JWT_SECRET'), {
     expiresIn: '30d',
   });
 };
