@@ -1,8 +1,5 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
-
-const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Unified Placement Platform",
@@ -17,7 +14,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       {/* suppressHydrationWarning fixes the red overlay caused by extensions */}
-      <body className={inter.className} suppressHydrationWarning={true}>
+      <body className="antialiased" suppressHydrationWarning={true}>
         {children}
       </body>
     </html>

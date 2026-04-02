@@ -8,7 +8,6 @@ import {
   Bell, 
   Shield, 
   Save, 
-  Camera, 
   Loader2,
   CheckCircle,
   AlertCircle
@@ -54,6 +53,23 @@ export default function StudentSettings() {
     }
   }, []);
 
+  const getErrorMessage = (error: unknown) => {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "response" in error &&
+      typeof (error as { response?: { data?: { message?: unknown } } }).response?.data?.message === "string"
+    ) {
+      return (error as { response: { data: { message: string } } }).response.data.message;
+    }
+
+    if (error instanceof Error) {
+      return error.message;
+    }
+
+    return "Failed to update settings";
+  };
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
@@ -76,20 +92,24 @@ export default function StudentSettings() {
     setErrorMsg("");
 
     try {
-        const payload: any = {};
+        const payload: Record<string, unknown> = {};
         
         if (activeTab === "personal") {
             payload.name = `${formData.firstName} ${formData.lastName}`.trim();
             payload.phone = formData.phone;
             payload.bio = formData.bio;
         } else if (activeTab === "password") {
+            if (!formData.currentPassword) {
+                throw new Error("Current password is required");
+            }
             if (formData.newPassword !== formData.confirmPassword) {
                 throw new Error("New passwords do not match");
             }
             if (formData.newPassword.length < 6) {
                 throw new Error("Password must be at least 6 characters");
             }
-            payload.password = formData.newPassword;
+            payload.currentPassword = formData.currentPassword;
+            payload.newPassword = formData.newPassword;
         } else if (activeTab === "notifications") {
             payload.notificationPreferences = formData.notifications;
         }
@@ -108,8 +128,8 @@ export default function StudentSettings() {
             setFormData(prev => ({ ...prev, currentPassword: "", newPassword: "", confirmPassword: "" }));
         }
 
-    } catch (error: any) {
-        setErrorMsg(error.response?.data?.message || error.message || "Failed to update settings");
+    } catch (error: unknown) {
+        setErrorMsg(getErrorMessage(error));
     } finally {
         setLoading(false);
     }
@@ -284,7 +304,7 @@ export default function StudentSettings() {
                                     <Shield className="shrink-0 mt-0.5" size={18} />
                                     <div>
                                         <p className="font-semibold mb-1">Secure your account</p>
-                                        <p className="opacity-90">Two-factor authentication adds an extra layer of security to your account. To log in, you'll need to provide a 4 digit code.</p>
+                                        <p className="opacity-90">Two-factor authentication adds an extra layer of security to your account. To log in, you&apos;ll need to provide a 4 digit code.</p>
                                         <button type="button" className="text-blue-800 font-bold mt-2 hover:underline">Enable 2FA</button>
                                     </div>
                                 </div>

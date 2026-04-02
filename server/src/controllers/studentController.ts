@@ -50,8 +50,16 @@ const formatBytes = (bytes: number) => {
 
 const resolveUploadPath = (url: string) => {
   const relativePath = url.replace(/^\/+/, "");
-  return path.resolve(process.cwd(), relativePath);
+  if (relativePath.startsWith("uploads/")) {
+    return path.resolve(process.cwd(), relativePath);
+  }
+  return path.resolve(process.cwd(), "uploads", relativePath);
 };
+
+const serializeDocument = (document: any) => ({
+  ...document.toObject(),
+  downloadUrl: `/api/student/documents/${document._id}/download`,
+});
 // Get Student Dashboard Stats & Overview Data
 export const getDashboardData = async (req: Request, res: Response) => {
   try {
@@ -265,7 +273,7 @@ export const getDocuments = async (req: Request, res: Response) => {
   try {
     const userId = (req as AuthRequest).userId;
     const documents = await StudentDocument.find({ studentId: userId }).sort({ createdAt: -1 });
-    res.json(documents);
+    res.json(documents.map(serializeDocument));
   } catch (error) {
     res.status(500).json({ message: "Error fetching documents", error });
   }
@@ -291,7 +299,7 @@ export const uploadDocument = async (req: Request, res: Response) => {
       studentId: userId,
       title,
       type,
-      url: `/uploads/student-documents/${file.filename}`,
+      url: `student-documents/${file.filename}`,
       fileName: file.filename,
       originalName: file.originalname,
       mimeType: file.mimetype,
@@ -299,9 +307,34 @@ export const uploadDocument = async (req: Request, res: Response) => {
       status: "Pending"
     });
 
-    res.status(201).json(newDoc);
+    res.status(201).json(serializeDocument(newDoc));
   } catch (error) {
     res.status(500).json({ message: "Error uploading document", error });
+  }
+};
+
+export const downloadDocument = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as AuthRequest).userId;
+    const { id } = req.params;
+
+    const doc = await StudentDocument.findOne({ _id: id, studentId: userId });
+    if (!doc) {
+      res.status(404).json({ message: "Document not found" });
+      return;
+    }
+
+    const absolutePath = resolveUploadPath(doc.url);
+    if (!fs.existsSync(absolutePath)) {
+      res.status(404).json({ message: "Document file is missing" });
+      return;
+    }
+
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.type(doc.mimeType || "application/octet-stream");
+    res.download(absolutePath, doc.originalName);
+  } catch (error) {
+    res.status(500).json({ message: "Error downloading document", error });
   }
 };
 
@@ -333,7 +366,15 @@ export const deleteDocument = async (req: Request, res: Response) => {
 export const updateSettings = async (req: Request, res: Response) => {
   try {
     const userId = (req as AuthRequest).userId;
-    const { name, phone, bio, password, notificationPreferences } = req.body;
+    const {
+      name,
+      phone,
+      bio,
+      currentPassword,
+      newPassword,
+      password,
+      notificationPreferences,
+    } = req.body;
 
     const user = await User.findById(userId);
     if (!user) {
@@ -344,8 +385,22 @@ export const updateSettings = async (req: Request, res: Response) => {
     if (phone) user.phone = phone;
     if (bio) user.bio = bio;
     
-    if (password) {
-      user.password = password; // Will be hashed by pre-save hook
+    const nextPassword = String(newPassword || password || "").trim();
+    if (nextPassword) {
+      if (!currentPassword) {
+        return res.status(400).json({ message: "Current password is required." });
+      }
+
+      const passwordMatches = await user.matchPassword(String(currentPassword));
+      if (!passwordMatches) {
+        return res.status(400).json({ message: "Current password is incorrect." });
+      }
+
+      if (nextPassword.length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters." });
+      }
+
+      user.password = nextPassword; // Hashed by pre-save hook
     }
 
     if (notificationPreferences) {

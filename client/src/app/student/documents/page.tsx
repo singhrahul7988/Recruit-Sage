@@ -6,6 +6,7 @@ import {
   FileText, 
   Upload, 
   Trash2, 
+  Download,
   CheckCircle, 
   Clock, 
   Shield, 
@@ -19,12 +20,35 @@ interface Document {
   _id: string;
   title: string;
   type: string;
-  url: string;
+  downloadUrl: string;
   size: string;
+  originalName: string;
   verified: boolean;
   status: "Pending" | "Verified" | "Rejected";
   createdAt: string;
 }
+
+const allowedMimeTypes = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "image/jpeg",
+  "image/png",
+]);
+
+const maxUploadSizeBytes = 5 * 1024 * 1024;
+
+const getErrorMessage = (error: unknown) => {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "response" in error &&
+    typeof (error as { response?: { data?: { message?: unknown } } }).response?.data?.message === "string"
+  ) {
+    return (error as { response: { data: { message: string } } }).response.data.message;
+  }
+  return "Upload failed";
+};
 
 export default function StudentDocuments() {
   const [documents, setDocuments] = useState<Document[]>([]);
@@ -38,6 +62,7 @@ export default function StudentDocuments() {
   const [newDocTitle, setNewDocTitle] = useState("");
   const [newDocType, setNewDocType] = useState("Resume");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadError, setUploadError] = useState("");
 
   useEffect(() => {
     fetchDocuments();
@@ -58,15 +83,40 @@ export default function StudentDocuments() {
     setNewDocTitle("");
     setNewDocType("Resume");
     setSelectedFile(null);
+    setUploadError("");
     setShowUploadModal(false);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   };
 
+  const handleFileSelection = (file: File | null) => {
+    if (!file) {
+      setSelectedFile(null);
+      setUploadError("");
+      return;
+    }
+
+    if (!allowedMimeTypes.has(file.type)) {
+      setSelectedFile(null);
+      setUploadError("Only PDF, DOC, DOCX, JPG, JPEG, and PNG files are allowed.");
+      return;
+    }
+
+    if (file.size > maxUploadSizeBytes) {
+      setSelectedFile(null);
+      setUploadError("File size must be 5 MB or smaller.");
+      return;
+    }
+
+    setSelectedFile(file);
+    setUploadError("");
+  };
+
   const handleUpload = async () => {
     if (!newDocTitle || !selectedFile) return;
     setUploading(true);
+    setUploadError("");
     try {
         const formData = new FormData();
         formData.append("title", newDocTitle);
@@ -81,10 +131,26 @@ export default function StudentDocuments() {
 
         resetUploadForm();
         await fetchDocuments();
-    } catch (error) {
-        alert("Upload failed");
+    } catch (error: unknown) {
+        setUploadError(getErrorMessage(error));
     } finally {
         setUploading(false);
+    }
+  };
+
+  const handleDownload = async (doc: Document) => {
+    try {
+      const response = await api.get(doc.downloadUrl, {
+        responseType: "blob",
+      });
+      const blobUrl = window.URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = doc.originalName || `${doc.title}.pdf`;
+      link.click();
+      window.URL.revokeObjectURL(blobUrl);
+    } catch {
+      alert("Failed to download document");
     }
   };
 
@@ -93,7 +159,7 @@ export default function StudentDocuments() {
       try {
           await api.delete(`/api/student/documents/${id}`);
           setDocuments(documents.filter(d => d._id !== id));
-      } catch (error) {
+      } catch {
           alert("Failed to delete");
       }
   };
@@ -231,6 +297,12 @@ export default function StudentDocuments() {
                             </span>
                             
                             <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <button
+                                    onClick={() => handleDownload(doc)}
+                                    className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                                >
+                                    <Download size={16} />
+                                </button>
                                 <button 
                                     onClick={() => handleDelete(doc._id)}
                                     className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors"
@@ -287,14 +359,14 @@ export default function StudentDocuments() {
                                 type="file"
                                 accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
                                 className="hidden"
-                                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                                onChange={(e) => handleFileSelection(e.target.files?.[0] || null)}
                             />
                             <Upload className="mx-auto h-10 w-10 text-gray-400 mb-2" />
                             <p className="text-sm text-gray-600">
                                 {selectedFile ? selectedFile.name : "Click to select a file"}
                             </p>
                             <p className="text-xs text-gray-400 mt-1">
-                                PDF, JPG, PNG, DOC, DOCX
+                                PDF, JPG, PNG, DOC, DOCX up to 5 MB
                             </p>
                             {selectedFile && (
                                 <p className="text-xs text-blue-600 mt-2">
@@ -302,6 +374,9 @@ export default function StudentDocuments() {
                                 </p>
                             )}
                         </button>
+                        {uploadError && (
+                            <p className="text-sm text-red-600">{uploadError}</p>
+                        )}
                     </div>
 
                     <div className="flex justify-end gap-3 mt-6">
