@@ -110,7 +110,8 @@ const getWorksheetRows = async (file: Express.Multer.File) => {
   }
 
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(file.buffer);
+  const loadInput = Buffer.from(file.buffer) as unknown as Parameters<typeof workbook.xlsx.load>[0];
+  await workbook.xlsx.load(loadInput);
   const worksheet = workbook.worksheets[0];
 
   if (!worksheet) {
@@ -125,7 +126,7 @@ const getWorksheetRows = async (file: Express.Multer.File) => {
 
   const rows: Array<Record<string, unknown>> = [];
 
-  worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+  worksheet.eachRow({ includeEmpty: false }, (row: ExcelJS.Row, rowNumber: number) => {
     if (rowNumber === 1) {
       return;
     }
@@ -220,7 +221,7 @@ export const uploadPlacementRecords = async (
     let missingFields = 0;
 
     const records = rows
-      .map((row) => {
+      .map((row: Record<string, unknown>) => {
         const mapped: Record<string, any> = {};
         Object.entries(row).forEach(([key, value]) => {
           const normalizedKey = normalizeHeader(key);
@@ -231,7 +232,7 @@ export const uploadPlacementRecords = async (
         });
         return mapped;
       })
-      .flatMap((row) => {
+      .flatMap((row: Record<string, unknown>) => {
         const studentId = normalizeText(row.studentId);
         const studentName = normalizeText(row.studentName);
         const rowDepartment = normalizeDepartment(row.department);
