@@ -12,8 +12,75 @@ import {
   RefreshCw
 } from "lucide-react";
 import api from "@/lib/api";
-import * as XLSX from "xlsx";
 import TopBarActions from "../../../components/TopBarActions";
+
+const parseCsvLine = (line: string) => {
+  const values: string[] = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    const nextCharacter = line[index + 1];
+
+    if (character === '"' && inQuotes && nextCharacter === '"') {
+      current += '"';
+      index += 1;
+      continue;
+    }
+
+    if (character === '"') {
+      inQuotes = !inQuotes;
+      continue;
+    }
+
+    if (character === "," && !inQuotes) {
+      values.push(current.trim());
+      current = "";
+      continue;
+    }
+
+    current += character;
+  }
+
+  values.push(current.trim());
+  return values;
+};
+
+const parseCsv = (content: string) => {
+  const lines = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) {
+    return [];
+  }
+
+  const headers = parseCsvLine(lines[0]).map((header) => header.toLowerCase());
+
+  return lines.slice(1).map((line) => {
+    const values = parseCsvLine(line);
+    return headers.reduce<Record<string, string>>((row, header, index) => {
+      row[header] = values[index] || "";
+      return row;
+    }, {});
+  });
+};
+
+const downloadCsvFile = (fileName: string, rows: string[][]) => {
+  const csvContent = rows
+    .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(","))
+    .join("\n");
+
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+};
 
 export default function StudentDirectory() {
   const [activeMethod, setActiveMethod] = useState("manual");
@@ -108,45 +175,43 @@ export default function StudentDirectory() {
   const processBulkUpload = async () => {
     if(!bulkFile) return;
     setIsUploading(true);
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-        const data = e.target?.result;
-        const workbook = XLSX.read(data, { type: "binary" });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const jsonData = XLSX.utils.sheet_to_json(sheet);
-        
-        if(jsonData.length === 0) { alert("File empty!"); setIsUploading(false); return; }
+    try {
+        const csvContent = await bulkFile.text();
+        const jsonData = parseCsv(csvContent);
 
-        try {
-            const storedUser = localStorage.getItem("user");
-            if(!storedUser) {
-                alert("Session missing. Please log in again.");
-                setIsUploading(false);
-                return;
-            }
-            const user = JSON.parse(storedUser);
-            const collegeId = user.role === "college" ? user._id : user.collegeId;
-            if(!collegeId) {
-                alert("College link not found for this account.");
-                setIsUploading(false);
-                return;
-            }
+        if(jsonData.length === 0) {
+            alert("File empty or invalid. Use the CSV template.");
+            return;
+        }
 
-            const res = await api.post("/api/auth/add-students-bulk", { students: jsonData, collegeId });
-            alert(res.data.message);
-            setBulkFile(null);
-            fetchStudents();
-        } catch (error: any) { alert("Upload Failed: " + error.message); } 
-        finally { setIsUploading(false); }
-    };
-    reader.readAsBinaryString(bulkFile);
+        const storedUser = localStorage.getItem("user");
+        if(!storedUser) {
+            alert("Session missing. Please log in again.");
+            return;
+        }
+        const user = JSON.parse(storedUser);
+        const collegeId = user.role === "college" ? user._id : user.collegeId;
+        if(!collegeId) {
+            alert("College link not found for this account.");
+            return;
+        }
+
+        const res = await api.post("/api/auth/add-students-bulk", { students: jsonData, collegeId });
+        alert(res.data.message);
+        setBulkFile(null);
+        fetchStudents();
+    } catch (error: any) {
+        alert("Upload Failed: " + (error.response?.data?.message || error.message));
+    } finally {
+        setIsUploading(false);
+    }
   };
 
   const downloadTemplate = () => {
-    const ws = XLSX.utils.json_to_sheet([{ name: "John Doe", email: "john@test.com", branch: "CSE", cgpa: 8.5, phone: "9876543210" }]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Students");
-    XLSX.writeFile(wb, "student_template.xlsx");
+    downloadCsvFile("student_template.csv", [
+      ["name", "email", "branch", "cgpa", "phone"],
+      ["John Doe", "john@test.com", "CSE", "8.5", "9876543210"],
+    ]);
   };
 
   const departments = Array.from(
@@ -285,12 +350,12 @@ export default function StudentDirectory() {
               </form>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
-                <input type="file" onChange={handleFileChange} accept=".xlsx, .csv" className="text-sm text-slate-600"/>
+                <input type="file" onChange={handleFileChange} accept=".csv" className="text-sm text-slate-600"/>
                 <button onClick={processBulkUpload} disabled={!bulkFile || isUploading} className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-semibold">
                   {isUploading ? "Uploading..." : "Process File"}
                 </button>
                 <button onClick={downloadTemplate} className="text-sm text-blue-600">
-                  Download Template
+                  Download CSV Template
                 </button>
               </div>
             )}

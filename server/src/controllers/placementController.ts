@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import mongoose from "mongoose";
-import xlsx from "xlsx";
+import path from "path";
+import ExcelJS from "exceljs";
 import PlacementRecord from "../models/PlacementRecord";
 import User from "../models/User";
 import Job from "../models/Job";
@@ -34,14 +35,113 @@ const parseOfferDate = (value: any) => {
   if (!value) return null;
   if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
   if (typeof value === "number") {
-    const parsed = xlsx.SSF.parse_date_code(value);
-    if (parsed) {
-      return new Date(parsed.y, parsed.m - 1, parsed.d);
-    }
+    const milliseconds = Math.round((value - 25569) * 86400 * 1000);
+    const parsed = new Date(milliseconds);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
   }
   const parsed = new Date(value);
   if (!Number.isNaN(parsed.getTime())) return parsed;
   return null;
+};
+
+const parseCsvLine = (line: string) => {
+  const values: string[] = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    const nextCharacter = line[index + 1];
+
+    if (character === '"' && inQuotes && nextCharacter === '"') {
+      current += '"';
+      index += 1;
+      continue;
+    }
+
+    if (character === '"') {
+      inQuotes = !inQuotes;
+      continue;
+    }
+
+    if (character === "," && !inQuotes) {
+      values.push(current.trim());
+      current = "";
+      continue;
+    }
+
+    current += character;
+  }
+
+  values.push(current.trim());
+  return values;
+};
+
+const parseCsvRows = (content: string) => {
+  const lines = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) {
+    return [];
+  }
+
+  const headers = parseCsvLine(lines[0]);
+
+  return lines.slice(1).map((line) => {
+    const values = parseCsvLine(line);
+    return headers.reduce<Record<string, string>>((row, header, index) => {
+      row[header] = values[index] || "";
+      return row;
+    }, {});
+  });
+};
+
+const getWorksheetRows = async (file: Express.Multer.File) => {
+  const extension = path.extname(file.originalname).toLowerCase();
+
+  if (extension === ".csv") {
+    return parseCsvRows(file.buffer.toString("utf-8"));
+  }
+
+  if (extension !== ".xlsx") {
+    throw { status: 400, message: "Only XLSX and CSV files are supported." };
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(file.buffer);
+  const worksheet = workbook.worksheets[0];
+
+  if (!worksheet) {
+    throw { status: 400, message: "No worksheet found in file." };
+  }
+
+  const headerRow = worksheet.getRow(1);
+  const headers: string[] = [];
+  headerRow.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
+    headers[columnNumber - 1] = normalizeText(cell.text);
+  });
+
+  const rows: Array<Record<string, unknown>> = [];
+
+  worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (rowNumber === 1) {
+      return;
+    }
+
+    const values: Record<string, unknown> = {};
+    headers.forEach((header, index) => {
+      if (!header) {
+        return;
+      }
+      const cell = row.getCell(index + 1);
+      values[header] = cell.value ?? cell.text ?? "";
+    });
+    rows.push(values);
+  });
+
+  return rows;
 };
 
 const getCollegeContext = async (req: AuthRequest) => {
@@ -78,7 +178,7 @@ export const uploadPlacementRecords = async (
     const replace = String(req.body.replace || "").toLowerCase() === "true";
 
     if (!file) {
-      res.status(400).json({ message: "Excel file is required." });
+      res.status(400).json({ message: "An XLSX or CSV file is required." });
       return;
     }
     if (!classYear || isAllValue(classYear) || !department || department === "ALL") {
@@ -99,16 +199,7 @@ export const uploadPlacementRecords = async (
       return;
     }
 
-    const workbook = xlsx.read(file.buffer, { type: "buffer", cellDates: true });
-    const sheetName = workbook.SheetNames[0];
-    if (!sheetName) {
-      res.status(400).json({ message: "No worksheet found in file." });
-      return;
-    }
-    const sheet = workbook.Sheets[sheetName];
-    const rows = xlsx.utils.sheet_to_json<Record<string, any>>(sheet, {
-      defval: "",
-    });
+    const rows = await getWorksheetRows(file);
 
     const headerMap: Record<string, string> = {
       studentid: "studentId",

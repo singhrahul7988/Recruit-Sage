@@ -870,7 +870,7 @@ export default function CollegeDashboard() {
                 <div>
                   <div className="text-sm font-semibold text-slate-800">Placement Record Upload</div>
                   <div className="text-xs text-slate-500">
-                    Upload a single-department Excel file for the selected year.
+                    Upload a single-department XLSX or CSV file for the selected year.
                   </div>
                 </div>
                 <button
@@ -886,7 +886,7 @@ export default function CollegeDashboard() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".xlsx,.xls"
+                  accept=".xlsx,.csv"
                   onChange={(event) => setUploadFile(event.target.files?.[0] || null)}
                   className="text-sm text-slate-500"
                 />
