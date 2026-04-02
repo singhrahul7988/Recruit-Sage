@@ -1,11 +1,12 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import StudentLayout from "../../../components/StudentLayout";
 import api from "@/lib/api";
 import { 
   FileText, 
   Upload, 
   Trash2, 
+  Download,
   CheckCircle, 
   Clock, 
   Shield, 
@@ -19,12 +20,35 @@ interface Document {
   _id: string;
   title: string;
   type: string;
-  url: string;
+  downloadUrl: string;
   size: string;
+  originalName: string;
   verified: boolean;
   status: "Pending" | "Verified" | "Rejected";
   createdAt: string;
 }
+
+const allowedMimeTypes = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "image/jpeg",
+  "image/png",
+]);
+
+const maxUploadSizeBytes = 5 * 1024 * 1024;
+
+const getErrorMessage = (error: unknown) => {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "response" in error &&
+    typeof (error as { response?: { data?: { message?: unknown } } }).response?.data?.message === "string"
+  ) {
+    return (error as { response: { data: { message: string } } }).response.data.message;
+  }
+  return "Upload failed";
+};
 
 export default function StudentDocuments() {
   const [documents, setDocuments] = useState<Document[]>([]);
@@ -32,10 +56,13 @@ export default function StudentDocuments() {
   const [filter, setFilter] = useState("All");
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // New Document Form
   const [newDocTitle, setNewDocTitle] = useState("");
   const [newDocType, setNewDocType] = useState("Resume");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadError, setUploadError] = useState("");
 
   useEffect(() => {
     fetchDocuments();
@@ -52,27 +79,78 @@ export default function StudentDocuments() {
     }
   };
 
+  const resetUploadForm = () => {
+    setNewDocTitle("");
+    setNewDocType("Resume");
+    setSelectedFile(null);
+    setUploadError("");
+    setShowUploadModal(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleFileSelection = (file: File | null) => {
+    if (!file) {
+      setSelectedFile(null);
+      setUploadError("");
+      return;
+    }
+
+    if (!allowedMimeTypes.has(file.type)) {
+      setSelectedFile(null);
+      setUploadError("Only PDF, DOC, DOCX, JPG, JPEG, and PNG files are allowed.");
+      return;
+    }
+
+    if (file.size > maxUploadSizeBytes) {
+      setSelectedFile(null);
+      setUploadError("File size must be 5 MB or smaller.");
+      return;
+    }
+
+    setSelectedFile(file);
+    setUploadError("");
+  };
+
   const handleUpload = async () => {
-    if (!newDocTitle) return;
+    if (!newDocTitle || !selectedFile) return;
     setUploading(true);
+    setUploadError("");
     try {
-        // Mock size randomizer
-        const size = (Math.random() * 5 + 0.5).toFixed(1) + " MB";
-        
-        await api.post("/api/student/documents", {
-            title: newDocTitle,
-            type: newDocType,
-            size
+        const formData = new FormData();
+        formData.append("title", newDocTitle);
+        formData.append("type", newDocType);
+        formData.append("file", selectedFile);
+
+        await api.post("/api/student/documents", formData, {
+            headers: {
+                "Content-Type": "multipart/form-data",
+            },
         });
-        
-        setNewDocTitle("");
-        setNewDocType("Resume");
-        setShowUploadModal(false);
-        fetchDocuments();
-    } catch (error) {
-        alert("Upload failed");
+
+        resetUploadForm();
+        await fetchDocuments();
+    } catch (error: unknown) {
+        setUploadError(getErrorMessage(error));
     } finally {
         setUploading(false);
+    }
+  };
+
+  const handleDownload = async (doc: Document) => {
+    try {
+      const response = await api.get(doc.downloadUrl, {
+        responseType: "blob",
+      });
+      const blobUrl = window.URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = doc.originalName || `${doc.title}.pdf`;
+      link.click();
+      window.URL.revokeObjectURL(blobUrl);
+    } catch {
+      alert("Failed to download document");
     }
   };
 
@@ -81,7 +159,7 @@ export default function StudentDocuments() {
       try {
           await api.delete(`/api/student/documents/${id}`);
           setDocuments(documents.filter(d => d._id !== id));
-      } catch (error) {
+      } catch {
           alert("Failed to delete");
       }
   };
@@ -219,6 +297,12 @@ export default function StudentDocuments() {
                             </span>
                             
                             <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <button
+                                    onClick={() => handleDownload(doc)}
+                                    className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                                >
+                                    <Download size={16} />
+                                </button>
                                 <button 
                                     onClick={() => handleDelete(doc._id)}
                                     className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors"
@@ -265,23 +349,46 @@ export default function StudentDocuments() {
                             </select>
                         </div>
                         
-                        <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer">
+                        <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="w-full border-2 border-dashed border-gray-300 rounded-lg p-8 text-center bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer"
+                        >
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                className="hidden"
+                                onChange={(e) => handleFileSelection(e.target.files?.[0] || null)}
+                            />
                             <Upload className="mx-auto h-10 w-10 text-gray-400 mb-2" />
-                            <p className="text-sm text-gray-600">Click to select file or drag and drop</p>
-                            <p className="text-xs text-gray-400 mt-1">PDF, JPG, PNG (Max 5MB)</p>
-                        </div>
+                            <p className="text-sm text-gray-600">
+                                {selectedFile ? selectedFile.name : "Click to select a file"}
+                            </p>
+                            <p className="text-xs text-gray-400 mt-1">
+                                PDF, JPG, PNG, DOC, DOCX up to 5 MB
+                            </p>
+                            {selectedFile && (
+                                <p className="text-xs text-blue-600 mt-2">
+                                    {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB selected
+                                </p>
+                            )}
+                        </button>
+                        {uploadError && (
+                            <p className="text-sm text-red-600">{uploadError}</p>
+                        )}
                     </div>
 
                     <div className="flex justify-end gap-3 mt-6">
                         <button 
-                            onClick={() => setShowUploadModal(false)}
+                            onClick={resetUploadForm}
                             className="px-4 py-2 text-gray-700 font-medium hover:bg-gray-100 rounded-lg"
                         >
                             Cancel
                         </button>
                         <button 
                             onClick={handleUpload}
-                            disabled={!newDocTitle || uploading}
+                            disabled={!newDocTitle || !selectedFile || uploading}
                             className="px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
                         >
                             {uploading && <Loader2 className="animate-spin w-4 h-4" />}
