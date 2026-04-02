@@ -1,12 +1,12 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { Suspense, useState, useEffect } from "react";
 import CollegeLayout from "../../../components/CollegeLayout";
 import { Search, ChevronDown, MoreHorizontal } from "lucide-react";
 import api from "@/lib/api";
 import { useRouter, useSearchParams } from "next/navigation";
 import TopBarActions from "../../../components/TopBarActions";
 
-export default function PlacementCalendar() {
+function PlacementCalendarContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [drives, setDrives] = useState<any[]>([]);
@@ -365,5 +365,19 @@ export default function PlacementCalendar() {
         )}
       </div>
     </CollegeLayout>
+  );
+}
+
+export default function PlacementCalendar() {
+  return (
+    <Suspense
+      fallback={
+        <CollegeLayout>
+          <div className="px-8 py-6 text-sm text-slate-500">Loading placements...</div>
+        </CollegeLayout>
+      }
+    >
+      <PlacementCalendarContent />
+    </Suspense>
   );
 }

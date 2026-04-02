@@ -1,11 +1,11 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { Suspense, useState, useEffect } from "react";
 import CompanyLayout from "../../../components/CompanyLayout";
 import { Briefcase, DollarSign, MapPin, CheckCircle, Layers } from "lucide-react";
 import api from "@/lib/api";
 import { useRouter, useSearchParams } from "next/navigation";
 
-export default function CreateDrive() {
+function CreateDriveContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [partners, setPartners] = useState<any[]>([]);
@@ -204,5 +204,19 @@ export default function CreateDrive() {
         </div>
       </div>
     </CompanyLayout>
+  );
+}
+
+export default function CreateDrive() {
+  return (
+    <Suspense
+      fallback={
+        <CompanyLayout>
+          <div className="p-8 text-sm text-slate-500">Loading drive form...</div>
+        </CompanyLayout>
+      }
+    >
+      <CreateDriveContent />
+    </Suspense>
   );
 }

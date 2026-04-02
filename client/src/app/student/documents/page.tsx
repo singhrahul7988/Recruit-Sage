@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import StudentLayout from "../../../components/StudentLayout";
 import api from "@/lib/api";
 import { 
@@ -32,10 +32,12 @@ export default function StudentDocuments() {
   const [filter, setFilter] = useState("All");
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // New Document Form
   const [newDocTitle, setNewDocTitle] = useState("");
   const [newDocType, setNewDocType] = useState("Resume");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
   useEffect(() => {
     fetchDocuments();
@@ -52,23 +54,33 @@ export default function StudentDocuments() {
     }
   };
 
+  const resetUploadForm = () => {
+    setNewDocTitle("");
+    setNewDocType("Resume");
+    setSelectedFile(null);
+    setShowUploadModal(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
   const handleUpload = async () => {
-    if (!newDocTitle) return;
+    if (!newDocTitle || !selectedFile) return;
     setUploading(true);
     try {
-        // Mock size randomizer
-        const size = (Math.random() * 5 + 0.5).toFixed(1) + " MB";
-        
-        await api.post("/api/student/documents", {
-            title: newDocTitle,
-            type: newDocType,
-            size
+        const formData = new FormData();
+        formData.append("title", newDocTitle);
+        formData.append("type", newDocType);
+        formData.append("file", selectedFile);
+
+        await api.post("/api/student/documents", formData, {
+            headers: {
+                "Content-Type": "multipart/form-data",
+            },
         });
-        
-        setNewDocTitle("");
-        setNewDocType("Resume");
-        setShowUploadModal(false);
-        fetchDocuments();
+
+        resetUploadForm();
+        await fetchDocuments();
     } catch (error) {
         alert("Upload failed");
     } finally {
@@ -265,23 +277,43 @@ export default function StudentDocuments() {
                             </select>
                         </div>
                         
-                        <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer">
+                        <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="w-full border-2 border-dashed border-gray-300 rounded-lg p-8 text-center bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer"
+                        >
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                className="hidden"
+                                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                            />
                             <Upload className="mx-auto h-10 w-10 text-gray-400 mb-2" />
-                            <p className="text-sm text-gray-600">Click to select file or drag and drop</p>
-                            <p className="text-xs text-gray-400 mt-1">PDF, JPG, PNG (Max 5MB)</p>
-                        </div>
+                            <p className="text-sm text-gray-600">
+                                {selectedFile ? selectedFile.name : "Click to select a file"}
+                            </p>
+                            <p className="text-xs text-gray-400 mt-1">
+                                PDF, JPG, PNG, DOC, DOCX
+                            </p>
+                            {selectedFile && (
+                                <p className="text-xs text-blue-600 mt-2">
+                                    {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB selected
+                                </p>
+                            )}
+                        </button>
                     </div>
 
                     <div className="flex justify-end gap-3 mt-6">
                         <button 
-                            onClick={() => setShowUploadModal(false)}
+                            onClick={resetUploadForm}
                             className="px-4 py-2 text-gray-700 font-medium hover:bg-gray-100 rounded-lg"
                         >
                             Cancel
                         </button>
                         <button 
                             onClick={handleUpload}
-                            disabled={!newDocTitle || uploading}
+                            disabled={!newDocTitle || !selectedFile || uploading}
                             className="px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
                         >
                             {uploading && <Loader2 className="animate-spin w-4 h-4" />}

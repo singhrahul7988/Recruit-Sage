@@ -1,12 +1,12 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { Suspense, useState, useEffect } from "react";
 import CollegeLayout from "../../../components/CollegeLayout";
 import { Search, ChevronDown, Mail, Phone } from "lucide-react";
 import api from "@/lib/api";
 import { useRouter, useSearchParams } from "next/navigation";
 import TopBarActions from "../../../components/TopBarActions";
 
-export default function CompanyRequests() {
+function CompanyRequestsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState("pending");
@@ -478,5 +478,19 @@ export default function CompanyRequests() {
         )}
       </div>
     </CollegeLayout>
+  );
+}
+
+export default function CompanyRequests() {
+  return (
+    <Suspense
+      fallback={
+        <CollegeLayout>
+          <div className="px-8 py-6 text-sm text-slate-500">Loading companies...</div>
+        </CollegeLayout>
+      }
+    >
+      <CompanyRequestsContent />
+    </Suspense>
   );
 }
