@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import cors from 'cors';
 import path from 'path';
 import connectDB from './config/db';
+import { getRequiredEnv } from './config/env';
 
 // --- 1. IMPORT ROUTES ---
 import authRoutes from './routes/authRoutes';
@@ -13,6 +14,7 @@ import notificationRoutes from './routes/notificationRoutes';
 import studentRoutes from './routes/studentRoutes';
 
 dotenv.config();
+getRequiredEnv('JWT_SECRET');
 connectDB();
 
 const app = express();
